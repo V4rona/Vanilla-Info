@@ -2,12 +2,10 @@ package dev.vanillainfo;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 
 public final class VanillaInfo implements ClientModInitializer {
@@ -19,8 +17,7 @@ public final class VanillaInfo implements ClientModInitializer {
 
     @Override public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(this::update);
-        HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
-                Identifier.of("vanillainfo", "indicators"), this::render);
+        HudRenderCallback.EVENT.register(this::render);
     }
 
     private void update(MinecraftClient client) {
