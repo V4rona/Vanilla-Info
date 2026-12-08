@@ -47,7 +47,7 @@ public final class VanillaInfo implements ClientModInitializer {
         context.drawTextWithShadow(client.textRenderer, fpsText, 4, 4, 0xFFFFFFFF);
         context.drawTextWithShadow(client.textRenderer, coordsText, 4, 15, 0xFFFFFFFF);
         context.drawTextWithShadow(client.textRenderer, dayText,
-                (context.getScaledWindowWidth() - dayWidth) / 2,
+                ((context.getScaledWindowWidth() - dayWidth) / 2) + 1,
                 context.getScaledWindowHeight() - 74, 0xFFFFFFFF);
     }
 }
