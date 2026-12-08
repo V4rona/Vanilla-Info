@@ -1,31 +1,115 @@
-name: Build Vanilla Info
+name: Build Vanilla Info 26.x
 
 on:
   push:
+    branches: [compat-26]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: vanilla-info-26-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
+    name: Minecraft ${{ matrix.minecraft }}
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        minecraft: ['26.1', '26.1.1', '26.1.2', '26.2', '26.3', '26.4']
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-
+          java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.2.1'
-
-      - run: gradle build
-
+          gradle-version: '9.6.0'
+      - name: Prepare unobfuscated target
+        env:
+          MC: ${{ matrix.minecraft }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse, xml.etree.ElementTree as ET
+          from pathlib import Path
+          mc = os.environ["MC"]
+          def get(url):
+              return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":"V4rona/Vanilla-Info (https://github.com/V4rona/Vanilla-Info)"}), timeout=60).read()
+          query = urllib.parse.urlencode({"game_versions":json.dumps([mc]),"loaders":json.dumps(["fabric"])})
+          versions = json.loads(get("https://api.modrinth.com/v2/project/P7dR8mSH/version?"+query))
+          maven = "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/"
+          available = {x.text for x in ET.fromstring(get(maven+"maven-metadata.xml")).findall("./versioning/versions/version")}
+          candidates = [x for x in versions if x["version_type"]=="release" and x["version_number"] in available]
+          if not candidates:
+              raise SystemExit("No published stable Fabric API for "+mc)
+          api = max(candidates,key=lambda x:x["date_published"])["version_number"]
+          loaders = json.loads(get("https://meta.fabricmc.net/v2/versions/loader"))
+          loader = next(x["version"] for x in loaders if x["stable"])
+          build = Path("build.gradle")
+          s = build.read_text().replace("net.fabricmc.fabric-loom-remap","net.fabricmc.fabric-loom").replace("1.14.10","1.17.21")
+          s = s.replace("vanilla-info-1.21.11","vanilla-info-"+mc).replace("com.mojang:minecraft:1.21.11","com.mojang:minecraft:"+mc)
+          s = "\n".join(line for line in s.splitlines() if not line.strip().startswith("mappings "))
+          s = s.replace("modImplementation","implementation").replace("0.18.4",loader).replace("0.141.1+1.21.11",api).replace("VERSION_21","VERSION_25").replace("options.release = 21","options.release = 25")
+          build.write_text(s+"\n")
+          p=Path("src/main/java/dev/vanillainfo/VanillaInfo.java")
+          s=p.read_text()
+          for old,new in {
+              "net.minecraft.client.MinecraftClient":"net.minecraft.client.Minecraft",
+              "net.minecraft.client.gui.DrawContext":"net.minecraft.client.gui.GuiGraphicsExtractor",
+              "net.minecraft.client.render.RenderTickCounter":"net.minecraft.client.DeltaTracker",
+              "net.minecraft.util.Identifier":"net.minecraft.resources.Identifier",
+              "net.minecraft.util.math.BlockPos":"net.minecraft.core.BlockPos",
+              "MinecraftClient":"Minecraft",
+              "DrawContext":"GuiGraphicsExtractor",
+              "RenderTickCounter":"DeltaTracker",
+              "Identifier.of(":"Identifier.fromNamespaceAndPath(",
+              "client.world":"client.level",
+              "client.getCurrentFps()":"client.getFps()",
+              "client.player.getBlockPos()":"client.player.blockPosition()",
+              "client.level.getTimeOfDay()":"client.level.getOverworldClockTime()",
+              "client.textRenderer.getWidth(":"client.font.width(",
+              "context.drawTextWithShadow(client.textRenderer,":"context.text(client.font,",
+              "context.getScaledWindowWidth()":"context.guiWidth()",
+              "context.getScaledWindowHeight()":"context.guiHeight()",
+              " || client.options.hudHidden":"",
+              "0xFFFFFFFF);":"0xFFFFFFFF, true);",
+          }.items():
+              s=s.replace(old,new)
+          p.write_text(s)
+          p=Path("src/main/resources/fabric.mod.json")
+          meta=json.loads(p.read_text())
+          meta["depends"]={"fabricloader":">="+loader,"minecraft":mc,"java":">=25","fabric-api":">="+api.split("+")[0]}
+          p.write_text(json.dumps(meta,indent=2)+"\n")
+          Path("build-target.json").write_text(json.dumps({"minecraft":mc,"java":25,"fabric_api":api,"loader":loader},indent=2)+"\n")
+          PY
+      - name: Build
+        run: gradle --no-daemon build
+      - name: Verify mod package
+        env:
+          MC: ${{ matrix.minecraft }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, zipfile
+          jars=[p for p in pathlib.Path("build/libs").glob("*.jar") if not p.name.endswith(("-sources.jar","-dev.jar","-javadoc.jar"))]
+          assert len(jars)==1, jars
+          with zipfile.ZipFile(jars[0]) as z:
+              m=json.loads(z.read("fabric.mod.json"))
+              assert m["depends"]["minecraft"]==os.environ["MC"]
+              assert m["icon"] in z.namelist()
+              assert "dev/vanillainfo/VanillaInfo.class" in z.namelist()
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: Vanilla-Info
-          path: build/libs/*.jar
+          name: Vanilla-Info-${{ matrix.minecraft }}
+          if-no-files-found: error
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-dev.jar
+            !build/libs/*-javadoc.jar
+            build-target.json
