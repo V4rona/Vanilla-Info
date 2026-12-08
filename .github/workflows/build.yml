@@ -29,7 +29,7 @@ jobs:
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.6.0'
+          gradle-version: ${{ matrix.minecraft == '26.4' && '9.8.2' || '9.6.0' }}
       - name: Prepare unobfuscated target
         env:
           MC: ${{ matrix.minecraft }}
@@ -51,7 +51,8 @@ jobs:
           loaders = json.loads(get("https://meta.fabricmc.net/v2/versions/loader"))
           loader = next(x["version"] for x in loaders if x["stable"])
           build = Path("build.gradle")
-          s = build.read_text().replace("net.fabricmc.fabric-loom-remap","net.fabricmc.fabric-loom").replace("1.14.10","1.17.21")
+          loom = "1.19-SNAPSHOT" if mc == "26.4" else "1.17.21"
+          s = build.read_text().replace("net.fabricmc.fabric-loom-remap","net.fabricmc.fabric-loom").replace("1.14.10",loom)
           s = s.replace("vanilla-info-1.21.11","vanilla-info-"+mc).replace("com.mojang:minecraft:1.21.11","com.mojang:minecraft:"+mc)
           s = "\n".join(line for line in s.splitlines() if not line.strip().startswith("mappings "))
           s = s.replace("modImplementation","implementation").replace("0.18.4",loader).replace("0.141.1+1.21.11",api).replace("VERSION_21","VERSION_25").replace("options.release = 21","options.release = 25")
@@ -88,7 +89,7 @@ jobs:
           Path("build-target.json").write_text(json.dumps({"minecraft":mc,"java":25,"fabric_api":api,"loader":loader},indent=2)+"\n")
           PY
       - name: Build
-        run: gradle --no-daemon build
+        run: gradle --no-daemon build --stacktrace
       - name: Verify mod package
         env:
           MC: ${{ matrix.minecraft }}
